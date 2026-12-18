@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/cubecanvas.tsx","./src/components/orientationinspector.tsx","./src/components/scalingchart.tsx","./src/engine/rcubeengine.ts"],"version":"5.9.3"}

@@ -1,0 +1,20 @@
+# C++ build artifacts
+engine/build/
+engine/rcube_cli
+engine/rcube_cli.exe
+engine/rcube_tests
+engine/rcube_tests.exe
+*.o
+*.obj
+*.exe
+*.png
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
