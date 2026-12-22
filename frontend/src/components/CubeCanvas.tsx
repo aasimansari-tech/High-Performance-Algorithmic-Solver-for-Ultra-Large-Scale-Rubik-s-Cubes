@@ -1,11 +1,31 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FACE_COLORS_HEX, FACE_SHORT, FaceId, RCube } from '../engine/rcubeEngine';
 
 interface CubeCanvasProps {
   cube: RCube;
   version: number;
   viewMode: 'net' | 'isometric';
-  onExportPng?: () => void;
+  theme: 'dark' | 'light';
+}
+
+type Vec3 = [number, number, number];
+
+function rotatePoint(p: Vec3, yaw: number, pitch: number): Vec3 {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+
+  // Rotate around Y (yaw)
+  const x1 = p[0] * cy - p[2] * sy;
+  const y1 = p[1];
+  const z1 = p[0] * sy + p[2] * cy;
+
+  // Rotate around X (pitch)
+  const y2 = y1 * cp - z1 * sp;
+  const z2 = y1 * sp + z1 * cp;
+
+  return [x1, y2, z2];
 }
 
 function drawFaceToCanvas(
@@ -61,8 +81,34 @@ function drawFaceToCanvas(
   }
 }
 
-export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode }) => {
+interface FaceBasis {
+  id: FaceId;
+  normal: Vec3;
+  origin: Vec3;
+  uAxis: Vec3; // column direction (c: 0 -> N)
+  vAxis: Vec3; // row direction (r: 0 -> N)
+}
+
+const FACE_BASES: FaceBasis[] = [
+  { id: 0, normal: [0, 1, 0], origin: [-0.5, 0.5, -0.5], uAxis: [1, 0, 0], vAxis: [0, 0, 1] },   // U
+  { id: 1, normal: [0, 0, 1], origin: [-0.5, 0.5, 0.5], uAxis: [1, 0, 0], vAxis: [0, -1, 0] },   // F
+  { id: 2, normal: [1, 0, 0], origin: [0.5, 0.5, 0.5], uAxis: [0, 0, -1], vAxis: [0, -1, 0] },   // R
+  { id: 3, normal: [0, 0, -1], origin: [0.5, 0.5, -0.5], uAxis: [-1, 0, 0], vAxis: [0, -1, 0] }, // B
+  { id: 4, normal: [-1, 0, 0], origin: [-0.5, 0.5, -0.5], uAxis: [0, 0, 1], vAxis: [0, -1, 0] }, // L
+  { id: 5, normal: [0, -1, 0], origin: [-0.5, -0.5, 0.5], uAxis: [1, 0, 0], vAxis: [0, 0, -1] }, // D
+];
+
+export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode, theme }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [angles, setAngles] = useState<{ yaw: number; pitch: number }>({
+    yaw: -0.62,
+    pitch: 0.45,
+  });
+  const dragRef = useRef<{ active: boolean; x: number; y: number }>({
+    active: false,
+    x: 0,
+    y: 0,
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -72,7 +118,18 @@ export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode 
 
     const W = canvas.width;
     const H = canvas.height;
-    ctx.fillStyle = '#0b1120';
+    const isDark = theme === 'dark';
+
+    // Studio background with subtle radial spotlight
+    const grad = ctx.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.5, W * 0.65);
+    if (isDark) {
+      grad.addColorStop(0, '#141926');
+      grad.addColorStop(1, '#08080a');
+    } else {
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(1, '#eef1f6');
+    }
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
     if (viewMode === 'net') {
@@ -93,130 +150,147 @@ export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode 
       for (const item of layout) {
         const fx = offsetX + item.gx * (facePx + gap);
         const fy = offsetY + item.gy * (facePx + gap);
-        ctx.fillStyle = '#020617';
+        ctx.fillStyle = isDark ? '#020617' : '#cbd5e1';
         ctx.fillRect(fx - 2, fy - 2, facePx + 4, facePx + 4);
         drawFaceToCanvas(ctx, cube, item.id, fx, fy, facePx);
 
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillStyle = isDark ? 'rgba(8, 8, 10, 0.72)' : 'rgba(255, 255, 255, 0.85)';
         ctx.fillRect(fx + 4, fy + 4, 22, 18);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '600 11px ui-monospace, monospace';
+        ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
+        ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
         ctx.fillText(FACE_SHORT[item.id], fx + 10, fy + 16);
       }
-    } else {
-      // 3D Isometric projection of U (top), F (front-left), R (front-right)
-      const cx = W / 2;
-      const cy = H / 2 + 12;
-      const size = Math.min(W, H) * 0.34;
-      const cos30 = Math.cos(Math.PI / 6);
-      const sin30 = Math.sin(Math.PI / 6);
-      const N = cube.N;
-      const step = Math.max(1, Math.floor(N / 48));
-      const cells = Math.ceil(N / step);
+      return;
+    }
 
-      const project = (x: number, y: number, z: number): [number, number] => [
-        cx + (x - z) * cos30 * size,
-        cy + (x + z) * sin30 * size - y * size,
-      ];
+    // Interactive 3D Orbit Projection
+    const cx = W / 2;
+    const cy = H / 2;
+    const scale = Math.min(W, H) * 0.48;
+    const fov = 3.2;
 
-      const drawQuad = (
-        p0: [number, number],
-        p1: [number, number],
-        p2: [number, number],
-        p3: [number, number],
-        color: string,
-        shade = 1
-      ) => {
-        ctx.beginPath();
-        ctx.moveTo(p0[0], p0[1]);
-        ctx.lineTo(p1[0], p1[1]);
-        ctx.lineTo(p2[0], p2[1]);
-        ctx.lineTo(p3[0], p3[1]);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.fill();
-        if (shade < 1) {
-          ctx.fillStyle = `rgba(0,0,0,${1 - shade})`;
+    const project = (p: Vec3): [number, number] => {
+      const rp = rotatePoint(p, angles.yaw, angles.pitch);
+      const factor = fov / (fov - rp[2]);
+      return [cx + rp[0] * scale * factor, cy - rp[1] * scale * factor];
+    };
+
+    // Sort visible faces back-to-front by rotated normal.z
+    const visibleFaces = FACE_BASES.map((basis) => {
+      const rn = rotatePoint(basis.normal, angles.yaw, angles.pitch);
+      return { basis, rn };
+    })
+      .filter((item) => item.rn[2] > 0.01)
+      .sort((a, b) => a.rn[2] - b.rn[2]);
+
+    const N = cube.N;
+    const step = Math.max(1, Math.floor(N / 36));
+    const cells = Math.ceil(N / step);
+
+    for (const { basis, rn } of visibleFaces) {
+      // Directional studio lighting
+      const light = Math.max(0.62, Math.min(1.0, 0.65 + rn[1] * 0.22 + rn[2] * 0.25));
+      const shadeAlpha = 1 - light;
+
+      for (let r = 0; r < cells; r++) {
+        const sr = Math.min(N - 1, r * step);
+        const v0 = r / cells;
+        const v1 = (r + 1) / cells;
+        for (let c = 0; c < cells; c++) {
+          const sc = Math.min(N - 1, c * step);
+          const u0 = c / cells;
+          const u1 = (c + 1) / cells;
+
+          const pt = (u: number, v: number): Vec3 => [
+            basis.origin[0] + basis.uAxis[0] * u + basis.vAxis[0] * v,
+            basis.origin[1] + basis.uAxis[1] * u + basis.vAxis[1] * v,
+            basis.origin[2] + basis.uAxis[2] * u + basis.vAxis[2] * v,
+          ];
+
+          const p0 = project(pt(u0, v0));
+          const p1 = project(pt(u1, v0));
+          const p2 = project(pt(u1, v1));
+          const p3 = project(pt(u0, v1));
+
+          ctx.beginPath();
+          ctx.moveTo(p0[0], p0[1]);
+          ctx.lineTo(p1[0], p1[1]);
+          ctx.lineTo(p2[0], p2[1]);
+          ctx.lineTo(p3[0], p3[1]);
+          ctx.closePath();
+
+          ctx.fillStyle = FACE_COLORS_HEX[cube.faces[basis.id].getRC(sr, sc)] ?? '#64748b';
           ctx.fill();
-        }
-        if (cells <= 32) {
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = Math.max(0.5, 1.8 - cells * 0.04);
-          ctx.stroke();
-        }
-      };
 
-      // U face (y = +0.5, z from -0.5 to +0.5, x from -0.5 to +0.5)
-      for (let r = 0; r < cells; r++) {
-        const sr = Math.min(N - 1, r * step);
-        const z0 = -0.5 + r / cells;
-        const z1 = -0.5 + (r + 1) / cells;
-        for (let c = 0; c < cells; c++) {
-          const sc = Math.min(N - 1, c * step);
-          const x0 = -0.5 + c / cells;
-          const x1 = -0.5 + (c + 1) / cells;
-          const col = FACE_COLORS_HEX[cube.faces[0].getRC(sr, sc)];
-          drawQuad(
-            project(x0, 0.5, z0),
-            project(x1, 0.5, z0),
-            project(x1, 0.5, z1),
-            project(x0, 0.5, z1),
-            col,
-            1.0
-          );
-        }
-      }
+          if (shadeAlpha > 0.02) {
+            ctx.fillStyle = `rgba(0, 0, 0, ${shadeAlpha.toFixed(3)})`;
+            ctx.fill();
+          }
 
-      // F face (z = +0.5)
-      for (let r = 0; r < cells; r++) {
-        const sr = Math.min(N - 1, r * step);
-        const y0 = 0.5 - r / cells;
-        const y1 = 0.5 - (r + 1) / cells;
-        for (let c = 0; c < cells; c++) {
-          const sc = Math.min(N - 1, c * step);
-          const x0 = -0.5 + c / cells;
-          const x1 = -0.5 + (c + 1) / cells;
-          const col = FACE_COLORS_HEX[cube.faces[1].getRC(sr, sc)];
-          drawQuad(
-            project(x0, y0, 0.5),
-            project(x1, y0, 0.5),
-            project(x1, y1, 0.5),
-            project(x0, y1, 0.5),
-            col,
-            0.9
-          );
-        }
-      }
-
-      // R face (x = +0.5)
-      for (let r = 0; r < cells; r++) {
-        const sr = Math.min(N - 1, r * step);
-        const y0 = 0.5 - r / cells;
-        const y1 = 0.5 - (r + 1) / cells;
-        for (let c = 0; c < cells; c++) {
-          const sc = Math.min(N - 1, c * step);
-          const z0 = 0.5 - c / cells;
-          const z1 = 0.5 - (c + 1) / cells;
-          const col = FACE_COLORS_HEX[cube.faces[2].getRC(sr, sc)];
-          drawQuad(
-            project(0.5, y0, z0),
-            project(0.5, y0, z1),
-            project(0.5, y1, z1),
-            project(0.5, y1, z0),
-            col,
-            0.78
-          );
+          if (cells <= 28) {
+            ctx.strokeStyle = isDark ? 'rgba(8, 8, 10, 0.72)' : 'rgba(15, 23, 42, 0.35)';
+            ctx.lineWidth = Math.max(0.5, 1.8 - cells * 0.045);
+            ctx.stroke();
+          }
         }
       }
     }
-  }, [cube, version, viewMode]);
+  }, [cube, version, viewMode, angles, theme]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (viewMode !== 'isometric') return;
+    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragRef.current.active || viewMode !== 'isometric') return;
+    const dx = e.clientX - dragRef.current.x;
+    const dy = e.clientY - dragRef.current.y;
+    dragRef.current.x = e.clientX;
+    dragRef.current.y = e.clientY;
+    setAngles((prev) => ({
+      yaw: prev.yaw + dx * 0.0085,
+      pitch: Math.max(-1.35, Math.min(1.35, prev.pitch + dy * 0.0085)),
+    }));
+  };
+
+  const handlePointerUp = () => {
+    dragRef.current.active = false;
+  };
+
+  const handleDoubleClick = () => {
+    if (viewMode === 'isometric') {
+      setAngles({ yaw: -0.62, pitch: 0.45 });
+    }
+  };
+
+  const yawDeg = Math.round(((angles.yaw * 180) / Math.PI) % 360);
+  const pitchDeg = Math.round((angles.pitch * 180) / Math.PI);
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={680}
-      height={440}
-      className="cube-canvas"
-    />
+    <div className="canvas-hud-container">
+      <canvas
+        ref={canvasRef}
+        width={720}
+        height={450}
+        className={`cube-canvas ${viewMode === 'isometric' ? 'is-draggable' : ''}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onDoubleClick={handleDoubleClick}
+      />
+      <div className="hud-tag hud-top-left">
+        {viewMode === 'isometric'
+          ? '[ 3D ORBIT · DRAG TO ROTATE · DBL-CLICK RESET ]'
+          : '[ 6-FACE SPATIAL NET · RGB8.8.8 ]'}
+      </div>
+      {viewMode === 'isometric' && (
+        <div className="hud-tag hud-bottom-right">
+          YAW {yawDeg}° · PITCH {pitchDeg}°
+        </div>
+      )}
+    </div>
   );
 };

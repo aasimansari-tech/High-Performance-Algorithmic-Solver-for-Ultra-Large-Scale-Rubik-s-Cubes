@@ -1,14 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
-  Cpu,
   Download,
   Grid,
+  Moon,
   Play,
   RotateCcw,
   Shuffle,
   CheckCircle2,
-  Layers,
+  Sun,
 } from 'lucide-react';
 import {
   RCube,
@@ -25,11 +25,27 @@ export function App() {
   const [size, setSize] = useState<number>(16);
   const [scrambleCount, setScrambleCount] = useState<number>(60);
   const [viewMode, setViewMode] = useState<'isometric' | 'net'>('isometric');
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [sliceIdx, setSliceIdx] = useState<number>(0);
   const [version, setVersion] = useState<number>(0);
   const [stats, setStats] = useState<SolverStats | null>(null);
 
   const cubeRef = useRef<RCube>(new RCube(16));
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const changeSize = (newSize: number) => {
     const clamped = Math.max(2, Math.min(512, newSize));
@@ -82,186 +98,227 @@ export function App() {
   const theoreticalShift = (3.5 * size * size).toLocaleString(undefined, {
     maximumFractionDigits: 0,
   });
+  const maxStageMoves = useMemo(
+    () => (stats ? Math.max(1, ...stats.stages.map((s) => s.moves)) : 1),
+    [stats]
+  );
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <Box size={22} />
-          </div>
-          <div>
-            <h1>RCube</h1>
-            <span className="subtitle">
-              Ultra-Large Scale N×N×N Rubik&apos;s Cube Algorithmic Solver (up to 65,536 layers)
-            </span>
-          </div>
-        </div>
-        <div className="topbar-badges">
-          <span className="pill">
-            <Cpu size={14} /> O(1) Face Rotation
-          </span>
-          <span className="pill">
-            <Layers size={14} /> 15-Stage Batch Commutator
-          </span>
-        </div>
-      </header>
-
-      <main className="main-grid">
-        {/* Left: Visualizer & Controls */}
-        <section className="left-col">
-          <div className="panel">
-            <div className="panel-header">
-              <div className="size-pills">
-                {PRESET_SIZES.map((n) => (
-                  <button
-                    key={n}
-                    className={`pill-btn ${size === n ? 'active' : ''}`}
-                    onClick={() => changeSize(n)}
-                  >
-                    {n}×{n}
-                  </button>
-                ))}
-              </div>
-              <div className="view-toggle">
-                <button
-                  className={`pill-btn ${viewMode === 'isometric' ? 'active' : ''}`}
-                  onClick={() => setViewMode('isometric')}
-                >
-                  <Box size={14} /> 3D Iso
-                </button>
-                <button
-                  className={`pill-btn ${viewMode === 'net' ? 'active' : ''}`}
-                  onClick={() => setViewMode('net')}
-                >
-                  <Grid size={14} /> 6-Face Net
-                </button>
-              </div>
+    <div className="page-wrapper">
+      {/* 56px Frosted-Glass Sticky Header */}
+      <header className="sticky-header">
+        <div className="header-inner">
+          <div className="brand">
+            <div className="brand-icon">
+              <Box size={18} />
             </div>
-
-            <div className="canvas-wrap">
-              <CubeCanvas cube={cube} version={version} viewMode={viewMode} />
+            <div className="brand-text">
+              <span className="brand-name">RCUBE</span>
+              <span className="eyebrow">// O(N²) SOLVER · 65,536 LAYERS</span>
             </div>
+          </div>
 
-            <div className="action-bar">
-              <div className="action-group">
-                <label className="inline-label">
-                  Scramble Moves:
-                  <input
-                    type="number"
-                    min={1}
-                    max={5000}
-                    value={scrambleCount}
-                    onChange={(e) => setScrambleCount(Math.max(1, Number(e.target.value)))}
-                    className="num-input"
-                  />
-                </label>
-                <button className="btn btn-secondary" onClick={handleScramble}>
-                  <Shuffle size={15} /> Scramble
-                </button>
-                <button className="btn btn-primary" onClick={handleSolve}>
-                  <Play size={15} /> Solve Centers
-                </button>
-                <button className="btn btn-ghost" onClick={handleReset}>
-                  <RotateCcw size={15} /> Reset
-                </button>
-              </div>
-              <button className="btn btn-secondary" onClick={handleExportPng}>
-                <Download size={15} /> Export PNG
+          <div className="header-controls">
+            <div className="segmented-control">
+              <button
+                className={`seg-btn ${viewMode === 'isometric' ? 'active' : ''}`}
+                onClick={() => setViewMode('isometric')}
+              >
+                <Box size={14} /> 3D Orbit
+              </button>
+              <button
+                className={`seg-btn ${viewMode === 'net' ? 'active' : ''}`}
+                onClick={() => setViewMode('net')}
+              >
+                <Grid size={14} /> 6-Face Net
               </button>
             </div>
 
-            <div className="slice-bar">
-              <span className="mini-label">Manual Slice Turn (Slice {sliceIdx}):</span>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, size - 1)}
-                value={sliceIdx}
-                onChange={(e) => setSliceIdx(Number(e.target.value))}
-                className="slice-slider"
-              />
-              <div className="slice-btns">
-                <button className="btn-xs" onClick={() => handleTurn('U', 1)}>U</button>
-                <button className="btn-xs" onClick={() => handleTurn('U', -1)}>U&apos;</button>
-                <button className="btn-xs" onClick={() => handleTurn('R', 1)}>R</button>
-                <button className="btn-xs" onClick={() => handleTurn('R', -1)}>R&apos;</button>
-                <button className="btn-xs" onClick={() => handleTurn('F', 1)}>F</button>
-                <button className="btn-xs" onClick={() => handleTurn('F', -1)}>F&apos;</button>
-              </div>
-            </div>
-          </div>
+            <button
+              className="theme-toggle"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              title="Toggle Day/Obsidian Mode (Alt+N)"
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              <span>{theme === 'dark' ? 'Day Mode' : 'Obsidian'}</span>
+              <kbd>Alt+N</kbd>
+            </button>
 
-          <OrientationInspector />
+            <button className="btn btn-secondary btn-sm" onClick={handleExportPng}>
+              <Download size={14} /> Export PNG
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="app-shell">
+        <section className="hero-strip">
+          <div>
+            <h1>Ultra-Large Scale Rubik&apos;s Cube Engine</h1>
+            <p className="hero-sub">
+              Zero-cost <code>O(1)</code> bit-shift face rotations paired with a 15-stage mass-parallelized batch commutator solver.
+            </p>
+          </div>
+          <div className="hero-status">
+            <span className={`status-dot ${centersSolved ? 'ok' : 'warn'}`} />
+            <span className="mono-label">
+              {size}×{size}×{size} · {centersSolved ? 'CENTERS SOLVED' : 'SCRAMBLED'}
+            </span>
+          </div>
         </section>
 
-        {/* Right: Metrics, 15-Stage Log, Scaling */}
-        <section className="right-col">
-          <div className="kpi-grid">
-            <div className="kpi-card">
-              <span className="kpi-label">Total Pieces (6N²)</span>
-              <strong className="kpi-value">{(6 * size * size).toLocaleString()}</strong>
-            </div>
-            <div className="kpi-card">
-              <span className="kpi-label">Memory Footprint</span>
-              <strong className="kpi-value">{memoryKb} KB</strong>
-            </div>
-            <div className="kpi-card">
-              <span className="kpi-label">Shift Load (3.5×N²)</span>
-              <strong className="kpi-value">{theoreticalShift}</strong>
-            </div>
-            <div className="kpi-card">
-              <span className="kpi-label">Centers Status</span>
-              <strong className={`kpi-value ${centersSolved ? 'highlight-green' : 'highlight-amber'}`}>
-                {centersSolved ? 'SOLVED' : 'SCRAMBLED'}
-              </strong>
-            </div>
-          </div>
-
-          {stats && (
+        <main className="main-grid">
+          {/* Left Column: Interactive 3D Stage + O(1) Inspector */}
+          <section className="left-col">
             <div className="panel">
               <div className="panel-header">
-                <h3>15-Stage Solver Telemetry</h3>
-                <span className="badge badge-green">
-                  <CheckCircle2 size={13} /> {stats.solveTimeMs.toFixed(2)} ms
-                </span>
+                <div className="size-pills">
+                  {PRESET_SIZES.map((n) => (
+                    <button
+                      key={n}
+                      className={`pill-btn ${size === n ? 'active' : ''}`}
+                      onClick={() => changeSize(n)}
+                    >
+                      {n}×{n}
+                    </button>
+                  ))}
+                </div>
+                <span className="mono-tag">[ N = {size} ]</span>
               </div>
 
-              <div className="telemetry-summary">
-                <div>
-                  <span>Total Moves</span>
-                  <strong>{stats.totalMoves.toLocaleString()}</strong>
-                </div>
-                <div>
-                  <span>Batch Ops</span>
-                  <strong>{stats.batchOperations.toLocaleString()}</strong>
-                </div>
-                <div>
-                  <span>Avg Batch P</span>
-                  <strong>{stats.avgBatchSizeP.toFixed(2)}</strong>
-                </div>
-                <div>
-                  <span>Efficiency k</span>
-                  <strong className="highlight-cyan">{stats.efficiencyRatioK.toFixed(3)}</strong>
+              <CubeCanvas
+                cube={cube}
+                version={version}
+                viewMode={viewMode}
+                theme={theme}
+              />
+
+              <div className="action-bar">
+                <div className="action-group">
+                  <label className="inline-label">
+                    Scramble
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={scrambleCount}
+                      onChange={(e) => setScrambleCount(Math.max(1, Number(e.target.value)))}
+                      className="num-input"
+                    />
+                  </label>
+                  <button className="btn btn-secondary" onClick={handleScramble}>
+                    <Shuffle size={15} /> Scramble
+                  </button>
+                  <button className="btn btn-primary" onClick={handleSolve}>
+                    <Play size={15} /> Solve Centers
+                  </button>
+                  <button className="btn btn-ghost" onClick={handleReset}>
+                    <RotateCcw size={15} /> Reset
+                  </button>
                 </div>
               </div>
 
-              <div className="stage-list">
-                {stats.stages.map((st) => (
-                  <div key={st.stageNumber} className="stage-row">
-                    <span className="stage-num">#{st.stageNumber}</span>
-                    <span className="stage-name">{st.name}</span>
-                    <span className="stage-moves">{st.moves} moves</span>
-                    <span className="stage-time">{st.durationMs.toFixed(2)} ms</span>
-                  </div>
-                ))}
+              <div className="slice-bar">
+                <span className="mini-label">Slice Layer {sliceIdx}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, size - 1)}
+                  value={sliceIdx}
+                  onChange={(e) => setSliceIdx(Number(e.target.value))}
+                  className="slice-slider"
+                />
+                <div className="slice-btns">
+                  <button className="btn-xs" onClick={() => handleTurn('U', 1)}>U</button>
+                  <button className="btn-xs" onClick={() => handleTurn('U', -1)}>U&apos;</button>
+                  <button className="btn-xs" onClick={() => handleTurn('R', 1)}>R</button>
+                  <button className="btn-xs" onClick={() => handleTurn('R', -1)}>R&apos;</button>
+                  <button className="btn-xs" onClick={() => handleTurn('F', 1)}>F</button>
+                  <button className="btn-xs" onClick={() => handleTurn('F', -1)}>F&apos;</button>
+                </div>
               </div>
             </div>
-          )}
 
-          <ScalingChart currentN={size} />
-        </section>
-      </main>
+            <OrientationInspector />
+          </section>
+
+          {/* Right Column: Bento KPIs, 15-Stage Telemetry, Scaling Chart */}
+          <section className="right-col">
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">TOTAL PIECES (6N²)</span>
+                <strong className="kpi-value">{(6 * size * size).toLocaleString()}</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">MEMORY FOOTPRINT</span>
+                <strong className="kpi-value">{memoryKb} KB</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">SHIFT LOAD (3.5×N²)</span>
+                <strong className="kpi-value">{theoreticalShift}</strong>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">CENTERS STATUS</span>
+                <strong className={`kpi-value ${centersSolved ? 'highlight-green' : 'highlight-amber'}`}>
+                  {centersSolved ? 'SOLVED' : 'SCRAMBLED'}
+                </strong>
+              </div>
+            </div>
+
+            {stats && (
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h3>15-Stage Solver Telemetry</h3>
+                    <p className="muted">Batch Niklas commutator isolation pipeline</p>
+                  </div>
+                  <span className="badge badge-green">
+                    <CheckCircle2 size={13} /> {stats.solveTimeMs.toFixed(2)} ms
+                  </span>
+                </div>
+
+                <div className="telemetry-summary">
+                  <div>
+                    <span>TOTAL MOVES</span>
+                    <strong>{stats.totalMoves.toLocaleString()}</strong>
+                  </div>
+                  <div>
+                    <span>BATCH OPS</span>
+                    <strong>{stats.batchOperations.toLocaleString()}</strong>
+                  </div>
+                  <div>
+                    <span>AVG BATCH P</span>
+                    <strong>{stats.avgBatchSizeP.toFixed(2)}</strong>
+                  </div>
+                  <div>
+                    <span>EFFICIENCY k</span>
+                    <strong className="highlight-cyan">{stats.efficiencyRatioK.toFixed(3)}</strong>
+                  </div>
+                </div>
+
+                <div className="stage-list">
+                  {stats.stages.map((st) => {
+                    const pct = Math.round((st.moves / maxStageMoves) * 100);
+                    return (
+                      <div key={st.stageNumber} className="stage-row">
+                        <span className="stage-num">{String(st.stageNumber).padStart(2, '0')}</span>
+                        <span className="stage-name">{st.name}</span>
+                        <div className="stage-bar-track">
+                          <div className="stage-bar-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="stage-moves">{st.moves}</span>
+                        <span className="stage-time">{st.durationMs.toFixed(1)}ms</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <ScalingChart currentN={size} />
+          </section>
+        </main>
+      </div>
     </div>
   );
 }

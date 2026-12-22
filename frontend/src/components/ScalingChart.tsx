@@ -75,14 +75,14 @@ export const ScalingChart: React.FC<{ currentN: number }> = ({ currentN }) => {
 
         {points.map((p) => (
           <g key={p.N}>
-            <circle cx={p.x} cy={p.y} r="4.5" fill="#0ea5e9" stroke="#0f172a" strokeWidth="1.5" />
+            <circle cx={p.x} cy={p.y} r="4.5" fill="#4d7dff" stroke="var(--bg-elevated)" strokeWidth="1.5" />
             <text
               x={p.x}
               y={H - 12}
               textAnchor="middle"
-              fill="#94a3b8"
+              fill="var(--muted)"
               fontSize="10"
-              fontFamily="monospace"
+              fontFamily="'JetBrains Mono', monospace"
             >
               {p.N >= 1024 ? `${p.N / 1024}K` : p.N}
             </text>
@@ -90,19 +90,19 @@ export const ScalingChart: React.FC<{ currentN: number }> = ({ currentN }) => {
               x={p.x}
               y={p.y - 9}
               textAnchor="middle"
-              fill="#e2e8f0"
+              fill="var(--text)"
               fontSize="9.5"
-              fontFamily="monospace"
+              fontFamily="'JetBrains Mono', monospace"
             >
               {p.k.toFixed(2)}
             </text>
           </g>
         ))}
 
-        <text x={8} y={padT + 10} fill="#94a3b8" fontSize="10" fontFamily="monospace">
+        <text x={8} y={padT + 10} fill="var(--muted)" fontSize="10" fontFamily="'JetBrains Mono', monospace">
           4.6
         </text>
-        <text x={8} y={yAsymptote + 4} fill="#10b981" fontSize="10" fontFamily="monospace">
+        <text x={8} y={yAsymptote + 4} fill="#10b981" fontSize="10" fontFamily="'JetBrains Mono', monospace">
           2.0
         </text>
       </svg>
