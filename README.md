@@ -1,5 +1,8 @@
 # RCube: High-Performance Algorithmic Solver for Ultra-Large Scale Rubik's Cubes
 
+[![CI & Pages](https://github.com/aasimansari-tech/RCube-Solver/actions/workflows/ci.yml/badge.svg)](https://github.com/aasimansari-tech/RCube-Solver/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-4d7dff)](https://aasimansari-tech.github.io/RCube-Solver/)
+
 A memory-optimized C++17 computational engine and interactive React/TypeScript web visualizer for modeling and solving $N \times N \times N$ Rubik's Cubes scaling up to $65{,}536 \times 65{,}536$ layers.
 
 ## Key Architecture

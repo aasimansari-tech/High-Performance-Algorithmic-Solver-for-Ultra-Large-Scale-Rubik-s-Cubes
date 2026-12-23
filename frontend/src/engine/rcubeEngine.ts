@@ -506,3 +506,216 @@ export function solveCenters(cube: RCube): SolverStats {
     stages,
   };
 }
+
+export interface StageFrame {
+  stageNumber: number;
+  name: string;
+  cube: RCube;
+  moves: number;
+  durationMs: number;
+}
+
+export interface BenchmarkPoint {
+  N: number;
+  totalMoves: number;
+  avgBatchSizeP: number;
+  efficiencyRatioK: number;
+  solveTimeMs: number;
+  centersSolved: boolean;
+}
+
+export function cloneCube(src: RCube): RCube {
+  const copy = new RCube(src.N);
+  copy.moveCount = src.moveCount;
+  for (let f = 0; f < 6; f++) {
+    copy.faces[f].orientation = src.faces[f].orientation;
+    copy.faces[f].data.set(src.faces[f].data);
+  }
+  return copy;
+}
+
+export function solveCentersWithFrames(cube: RCube): { stats: SolverStats; frames: StageFrame[] } {
+  const t0 = performance.now();
+  const N = cube.N;
+  const totalPieces = 6 * N * N;
+  const centerPieces = N > 2 ? 6 * (N - 2) * (N - 2) : 0;
+  const theoreticalShiftLoad = 3.5 * N * N;
+
+  if (N <= 2 || N > 128) {
+    const stats = solveCenters(cube);
+    return {
+      stats,
+      frames: [{ stageNumber: 15, name: 'Solved', cube: cloneCube(cube), moves: stats.totalMoves, durationMs: stats.solveTimeMs }],
+    };
+  }
+
+  let batchOps = 0;
+  let totalBatchElements = 0;
+  const initialMoves = cube.moveCount;
+  const stages: StageReport[] = [];
+  const frames: StageFrame[] = [];
+
+  for (let idx = 0; idx < 15; idx++) {
+    stages.push({ stageNumber: idx + 1, name: '', moves: 0, durationMs: 0 });
+  }
+
+  const transferFtoU = (targetColor: number) => {
+    let movedAny = false;
+    do {
+      movedAny = false;
+      for (let fRot = 0; fRot < 4; fRot++) {
+        for (let uRot = 0; uRot < 4; uRot++) {
+          for (let r = 1; r < N - 1; r++) {
+            const cols: number[] = [];
+            for (let c = 1; c < N - 1; c++) {
+              if (c === N - 1 - r) continue;
+              if (cube.faces[1].getRC(r, c) === targetColor && cube.faces[0].getRC(r, c) !== targetColor) {
+                cols.push(c);
+              }
+            }
+            if (cols.length > 0) {
+              movedAny = true;
+              batchOps++;
+              totalBatchElements += cols.length;
+              for (const c of cols) cube.turnR(N - 1 - c, 1);
+              cube.turnU(0, 1);
+              cube.turnR(r, 1);
+              cube.turnU(0, -1);
+              for (const c of cols) cube.turnR(N - 1 - c, -1);
+              cube.turnU(0, 1);
+              cube.turnR(r, -1);
+              cube.turnU(0, -1);
+            }
+          }
+          cube.turnU(0, 1);
+        }
+        cube.turnF(0, 1);
+      }
+    } while (movedAny);
+  };
+
+  const transferDtoU = (targetColor: number) => {
+    let movedAny = false;
+    do {
+      movedAny = false;
+      for (let dRot = 0; dRot < 4; dRot++) {
+        for (let uRot = 0; uRot < 4; uRot++) {
+          for (let r = 1; r < N - 1; r++) {
+            const cols: number[] = [];
+            for (let c = 1; c < N - 1; c++) {
+              if (c === N - 1 - r) continue;
+              if (cube.faces[5].getRC(r, c) === targetColor && cube.faces[0].getRC(r, c) !== targetColor) {
+                cols.push(c);
+              }
+            }
+            if (cols.length > 0) {
+              movedAny = true;
+              batchOps++;
+              totalBatchElements += cols.length;
+              for (const c of cols) cube.turnR(N - 1 - c, 2);
+              cube.turnU(0, 1);
+              cube.turnR(r, 1);
+              cube.turnU(0, -1);
+              for (const c of cols) cube.turnR(N - 1 - c, 2);
+              cube.turnU(0, 1);
+              cube.turnR(r, -1);
+              cube.turnU(0, -1);
+            }
+          }
+          cube.turnU(0, 1);
+        }
+        cube.turnU(N - 1, 1);
+      }
+    } while (movedAny);
+  };
+
+  const runStage = (stageNumber: number, name: string, fn: () => void, homeRestore?: (snap: RCube) => void) => {
+    const sStart = performance.now();
+    const mBefore = cube.moveCount;
+    fn();
+    const dur = performance.now() - sStart;
+    const moves = cube.moveCount - mBefore;
+    const entry = stages[stageNumber - 1];
+    entry.name = name;
+    entry.moves += moves;
+    entry.durationMs += dur;
+
+    const snap = cloneCube(cube);
+    if (homeRestore) homeRestore(snap);
+    frames[stageNumber - 1] = {
+      stageNumber,
+      name,
+      cube: snap,
+      moves: entry.moves,
+      durationMs: entry.durationMs,
+    };
+  };
+
+  for (let pass = 0; pass < 3 && !cube.areCentersSolved(); pass++) {
+    runStage(1, 'Isolate U <- F', () => transferFtoU(0));
+    runStage(2, 'Isolate U <- R', () => { rotateWholeCubeY(cube, 1); transferFtoU(0); });
+    runStage(3, 'Isolate U <- B', () => { rotateWholeCubeY(cube, 1); transferFtoU(0); });
+    runStage(4, 'Isolate U <- L', () => { rotateWholeCubeY(cube, 1); transferFtoU(0); });
+    runStage(5, 'Isolate U <- D', () => { rotateWholeCubeY(cube, 1); transferDtoU(0); });
+
+    rotateWholeCubeX(cube, 1);
+    runStage(6, 'Isolate F <- D', () => transferFtoU(1), (s) => rotateWholeCubeX(s, -1));
+    runStage(7, 'Isolate F <- R', () => { rotateWholeCubeY(cube, 1); transferFtoU(1); }, (s) => { rotateWholeCubeY(s, -1); rotateWholeCubeX(s, -1); });
+    runStage(8, 'Isolate F <- L', () => { rotateWholeCubeY(cube, 2); transferFtoU(1); }, (s) => { rotateWholeCubeY(s, 1); rotateWholeCubeX(s, -1); });
+    runStage(9, 'Isolate F <- B', () => { rotateWholeCubeY(cube, 1); transferDtoU(1); }, (s) => rotateWholeCubeX(s, -1));
+    rotateWholeCubeX(cube, -1);
+
+    rotateWholeCubeZ(cube, -1);
+    runStage(10, 'Isolate R <- D', () => { rotateWholeCubeY(cube, 1); transferFtoU(2); }, (s) => { rotateWholeCubeY(s, -1); rotateWholeCubeZ(s, 1); });
+    runStage(11, 'Isolate R <- B', () => { rotateWholeCubeY(cube, 1); transferFtoU(2); }, (s) => { rotateWholeCubeY(s, 2); rotateWholeCubeZ(s, 1); });
+    runStage(12, 'Isolate R <- L', () => { rotateWholeCubeY(cube, 2); transferDtoU(2); }, (s) => rotateWholeCubeZ(s, 1));
+    rotateWholeCubeZ(cube, 1);
+
+    rotateWholeCubeX(cube, -1);
+    runStage(13, 'Isolate B <- L', () => { rotateWholeCubeY(cube, -1); transferFtoU(3); rotateWholeCubeY(cube, 1); }, (s) => rotateWholeCubeX(s, 1));
+    runStage(14, 'Isolate B <- D', () => { rotateWholeCubeY(cube, 2); transferFtoU(3); rotateWholeCubeY(cube, 2); }, (s) => rotateWholeCubeX(s, 1));
+    rotateWholeCubeX(cube, 1);
+
+    rotateWholeCubeZ(cube, 1);
+    runStage(15, 'Isolate L <- D', () => { rotateWholeCubeY(cube, -1); transferFtoU(4); rotateWholeCubeY(cube, 1); }, (s) => rotateWholeCubeZ(s, -1));
+    rotateWholeCubeZ(cube, -1);
+  }
+
+  const totalMoves = cube.moveCount - initialMoves;
+  const avgBatchSizeP = batchOps > 0 ? totalBatchElements / batchOps : 1;
+  const efficiencyRatioK = (2 * avgBatchSizeP + 5) / avgBatchSizeP;
+
+  return {
+    stats: {
+      cubeSize: N,
+      totalPieces,
+      centerPieces,
+      totalMoves,
+      batchOperations: batchOps,
+      avgBatchSizeP,
+      efficiencyRatioK,
+      theoreticalShiftLoad,
+      movesPerPiece: centerPieces > 0 ? totalMoves / centerPieces : 0,
+      solveTimeMs: performance.now() - t0,
+      centersSolved: cube.areCentersSolved(),
+      stages,
+    },
+    frames,
+  };
+}
+
+export function runLiveBenchmark(sizes: number[] = [4, 8, 16, 32, 64]): BenchmarkPoint[] {
+  return sizes.map((n) => {
+    const c = new RCube(n);
+    c.scramble(40, 100 + n);
+    const s = solveCenters(c);
+    return {
+      N: n,
+      totalMoves: s.totalMoves,
+      avgBatchSizeP: s.avgBatchSizeP,
+      efficiencyRatioK: s.efficiencyRatioK,
+      solveTimeMs: s.solveTimeMs,
+      centersSolved: s.centersSolved,
+    };
+  });
+}

@@ -6,6 +6,7 @@ interface CubeCanvasProps {
   version: number;
   viewMode: 'net' | 'isometric';
   theme: 'dark' | 'light';
+  autoRotate?: boolean;
 }
 
 type Vec3 = [number, number, number];
@@ -98,17 +99,48 @@ const FACE_BASES: FaceBasis[] = [
   { id: 5, normal: [0, -1, 0], origin: [-0.5, -0.5, 0.5], uAxis: [1, 0, 0], vAxis: [0, 0, -1] }, // D
 ];
 
-export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode, theme }) => {
+export const CubeCanvas: React.FC<CubeCanvasProps> = ({
+  cube,
+  version,
+  viewMode,
+  theme,
+  autoRotate = false,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [angles, setAngles] = useState<{ yaw: number; pitch: number }>({
     yaw: -0.62,
     pitch: 0.45,
   });
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({
+  const dragRef = useRef<{ active: boolean; x: number; y: number; vx: number; vy: number }>({
     active: false,
     x: 0,
     y: 0,
+    vx: 0,
+    vy: 0,
   });
+
+  // Smooth inertia + optional auto-orbit loop
+  useEffect(() => {
+    if (viewMode !== 'isometric') return;
+    let rafId = 0;
+    const tick = () => {
+      const d = dragRef.current;
+      if (!d.active) {
+        const hasInertia = Math.abs(d.vx) > 0.0002 || Math.abs(d.vy) > 0.0002;
+        if (hasInertia || autoRotate) {
+          setAngles((prev) => ({
+            yaw: prev.yaw + (hasInertia ? d.vx : 0) + (autoRotate ? 0.0045 : 0),
+            pitch: Math.max(-1.35, Math.min(1.35, prev.pitch + (hasInertia ? d.vy : 0))),
+          }));
+          d.vx *= 0.92;
+          d.vy *= 0.92;
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [viewMode, autoRotate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -239,7 +271,7 @@ export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode,
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (viewMode !== 'isometric') return;
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+    dragRef.current = { active: true, x: e.clientX, y: e.clientY, vx: 0, vy: 0 };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -249,6 +281,8 @@ export const CubeCanvas: React.FC<CubeCanvasProps> = ({ cube, version, viewMode,
     const dy = e.clientY - dragRef.current.y;
     dragRef.current.x = e.clientX;
     dragRef.current.y = e.clientY;
+    dragRef.current.vx = dx * 0.0085;
+    dragRef.current.vy = dy * 0.0085;
     setAngles((prev) => ({
       yaw: prev.yaw + dx * 0.0085,
       pitch: Math.max(-1.35, Math.min(1.35, prev.pitch + dy * 0.0085)),

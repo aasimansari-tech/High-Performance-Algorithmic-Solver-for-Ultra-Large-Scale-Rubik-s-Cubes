@@ -4,8 +4,10 @@ import {
   Download,
   Grid,
   Moon,
+  Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Shuffle,
   CheckCircle2,
   Sun,
@@ -13,7 +15,8 @@ import {
 import {
   RCube,
   SolverStats,
-  solveCenters,
+  StageFrame,
+  solveCentersWithFrames,
 } from './engine/rcubeEngine';
 import { CubeCanvas } from './components/CubeCanvas';
 import { OrientationInspector } from './components/OrientationInspector';
@@ -26,9 +29,16 @@ export function App() {
   const [scrambleCount, setScrambleCount] = useState<number>(60);
   const [viewMode, setViewMode] = useState<'isometric' | 'net'>('isometric');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [sliceIdx, setSliceIdx] = useState<number>(0);
   const [version, setVersion] = useState<number>(0);
   const [stats, setStats] = useState<SolverStats | null>(null);
+
+  // 15-stage playback state
+  const [frames, setFrames] = useState<StageFrame[]>([]);
+  const [frameIdx, setFrameIdx] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [speedMs, setSpeedMs] = useState<number>(280);
 
   const cubeRef = useRef<RCube>(new RCube(16));
 
@@ -47,8 +57,27 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Playback timer
+  useEffect(() => {
+    if (!isPlaying || frames.length === 0) return;
+    if (frameIdx >= frames.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const next = frameIdx + 1;
+      setFrameIdx(next);
+      cubeRef.current = frames[next].cube;
+      setVersion((v) => v + 1);
+    }, speedMs);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, frameIdx, frames, speedMs]);
+
   const changeSize = (newSize: number) => {
     const clamped = Math.max(2, Math.min(512, newSize));
+    setIsPlaying(false);
+    setFrames([]);
+    setFrameIdx(0);
     cubeRef.current = new RCube(clamped);
     setSize(clamped);
     setSliceIdx((prev) => Math.min(prev, clamped - 1));
@@ -57,25 +86,51 @@ export function App() {
   };
 
   const handleScramble = () => {
+    setIsPlaying(false);
+    setFrames([]);
+    setFrameIdx(0);
     const seed = Math.floor(Math.random() * 1_000_000) + 1;
     cubeRef.current.scramble(scrambleCount, seed);
     setStats(null);
     setVersion((v) => v + 1);
   };
 
-  const handleSolve = () => {
-    const result = solveCenters(cubeRef.current);
+  const handleSolve = (animated: boolean) => {
+    setIsPlaying(false);
+    const { stats: result, frames: recorded } = solveCentersWithFrames(cubeRef.current);
     setStats(result);
+    if (animated && recorded.length > 1) {
+      setFrames(recorded);
+      setFrameIdx(0);
+      cubeRef.current = recorded[0].cube;
+      setIsPlaying(true);
+    } else {
+      setFrames([]);
+      setFrameIdx(0);
+    }
+    setVersion((v) => v + 1);
+  };
+
+  const handleScrubFrame = (idx: number) => {
+    if (frames.length === 0) return;
+    const clamped = Math.max(0, Math.min(frames.length - 1, idx));
+    setIsPlaying(false);
+    setFrameIdx(clamped);
+    cubeRef.current = frames[clamped].cube;
     setVersion((v) => v + 1);
   };
 
   const handleReset = () => {
+    setIsPlaying(false);
+    setFrames([]);
+    setFrameIdx(0);
     cubeRef.current.reset();
     setStats(null);
     setVersion((v) => v + 1);
   };
 
   const handleTurn = (axis: 'U' | 'R' | 'F', dir: number) => {
+    setIsPlaying(false);
     const s = Math.min(sliceIdx, cubeRef.current.N - 1);
     if (axis === 'U') cubeRef.current.turnU(s, dir);
     else if (axis === 'R') cubeRef.current.turnR(s, dir);
@@ -114,7 +169,7 @@ export function App() {
             </div>
             <div className="brand-text">
               <span className="brand-name">RCUBE</span>
-              <span className="eyebrow">// O(N²) SOLVER · 65,536 LAYERS</span>
+              <span className="eyebrow">O(N²) SOLVER · 65,536 LAYERS</span>
             </div>
           </div>
 
@@ -133,6 +188,17 @@ export function App() {
                 <Grid size={14} /> 6-Face Net
               </button>
             </div>
+
+            {viewMode === 'isometric' && (
+              <button
+                className={`theme-toggle ${autoRotate ? 'is-active' : ''}`}
+                onClick={() => setAutoRotate((a) => !a)}
+                title="Toggle Auto-Orbit"
+              >
+                <RotateCw size={14} />
+                <span>Auto-Orbit</span>
+              </button>
+            )}
 
             <button
               className="theme-toggle"
@@ -191,6 +257,7 @@ export function App() {
                 version={version}
                 viewMode={viewMode}
                 theme={theme}
+                autoRotate={autoRotate}
               />
 
               <div className="action-bar">
@@ -209,14 +276,53 @@ export function App() {
                   <button className="btn btn-secondary" onClick={handleScramble}>
                     <Shuffle size={15} /> Scramble
                   </button>
-                  <button className="btn btn-primary" onClick={handleSolve}>
-                    <Play size={15} /> Solve Centers
+                  <button className="btn btn-primary" onClick={() => handleSolve(true)}>
+                    <Play size={15} /> Solve Animated
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => handleSolve(false)}>
+                    Instant
                   </button>
                   <button className="btn btn-ghost" onClick={handleReset}>
                     <RotateCcw size={15} /> Reset
                   </button>
                 </div>
               </div>
+
+              {frames.length > 1 && (
+                <div className="playback-bar">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      if (frameIdx >= frames.length - 1) handleScrubFrame(0);
+                      setIsPlaying((p) => !p);
+                    }}
+                  >
+                    {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                    {isPlaying ? 'Pause' : 'Play'}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={frames.length - 1}
+                    value={frameIdx}
+                    onChange={(e) => handleScrubFrame(Number(e.target.value))}
+                    className="slice-slider"
+                  />
+                  <span className="mono-tag">
+                    Stage {frames[frameIdx].stageNumber}/15 · {frames[frameIdx].name}
+                  </span>
+                  <select
+                    className="speed-select"
+                    value={speedMs}
+                    onChange={(e) => setSpeedMs(Number(e.target.value))}
+                  >
+                    <option value={600}>0.5×</option>
+                    <option value={280}>1×</option>
+                    <option value={120}>2×</option>
+                    <option value={50}>5×</option>
+                  </select>
+                </div>
+              )}
 
               <div className="slice-bar">
                 <span className="mini-label">Slice Layer {sliceIdx}</span>
@@ -299,8 +405,13 @@ export function App() {
                 <div className="stage-list">
                   {stats.stages.map((st) => {
                     const pct = Math.round((st.moves / maxStageMoves) * 100);
+                    const isCurrent = frames.length > 0 && frames[frameIdx]?.stageNumber === st.stageNumber;
                     return (
-                      <div key={st.stageNumber} className="stage-row">
+                      <div
+                        key={st.stageNumber}
+                        className={`stage-row ${isCurrent ? 'is-current' : ''}`}
+                        onClick={() => frames.length > 0 && handleScrubFrame(st.stageNumber - 1)}
+                      >
                         <span className="stage-num">{String(st.stageNumber).padStart(2, '0')}</span>
                         <span className="stage-name">{st.name}</span>
                         <div className="stage-bar-track">
