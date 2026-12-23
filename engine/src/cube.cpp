@@ -158,14 +158,10 @@ void RCube::turnF(uint slice, int8_t dir) {
 
     const uint opp = N_ - 1u - slice;
     for (uint i = 0; i < N_; ++i) {
-        stripBuf1_[i] = faces_[0].GetRC(opp, i);           // U bottom-ish row (left->right)
-        stripBuf2_[i] = faces_[2].GetRC(i, slice);         // R left-ish col (top->bottom)
-        stripBuf3_[i] = faces_[5].GetRC(slice, opp - i + slice - slice); // D row (right->left below)
-    }
-    // Re-read D and L cleanly:
-    for (uint i = 0; i < N_; ++i) {
-        stripBuf3_[i] = faces_[5].GetRC(slice, N_ - 1u - i); // D top-ish row (right->left)
-        stripBuf4_[i] = faces_[4].GetRC(N_ - 1u - i, opp);   // L right-ish col (bottom->top)
+        stripBuf1_[i] = faces_[0].GetRC(opp, i);             // U row (left->right)
+        stripBuf2_[i] = faces_[2].GetRC(i, slice);           // R col (top->bottom)
+        stripBuf3_[i] = faces_[5].GetRC(slice, N_ - 1u - i); // D row (right->left)
+        stripBuf4_[i] = faces_[4].GetRC(N_ - 1u - i, opp);   // L col (bottom->top)
     }
 
     if (turns == 1) {
